@@ -1,7 +1,7 @@
 name: Build Windows release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,11 +13,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci || npm install
+      - run: npm ci
       - run: npm test
       - run: npm run dist:win
-      - run: Compress-Archive -Path dist/RhythmMaker-win32-x64 -DestinationPath RhythmMaker-win32-x64.zip
+      - name: Zip
+        run: Compress-Archive -Path dist/RhythmMaker-win32-x64 -DestinationPath RhythmMaker-win32-x64.zip
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "v=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
+          tag_name: ${{ steps.ver.outputs.v }}
+          name: Rhythm Maker ${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            ## 실행 방법
+            1. 아래 `RhythmMaker-win32-x64.zip` 다운로드
+            2. 압축 풀기
+            3. `RhythmMaker.exe` 실행 → 노래 파일 끌어다 놓기
+            SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 누르세요.
           files: RhythmMaker-win32-x64.zip

@@ -32,7 +32,7 @@ npm start          # 실행
 npm test           # 채보 엔진 테스트 (합성 음원으로 BPM·박 위치·편의 규칙 검증)
 npm run dist:win   # Windows 빌드 (dist/)
 ```
-`v*` 태그를 푸시하면 GitHub Actions가 Windows 빌드를 만들어 릴리스에 올립니다.
+main에 푸시하면 GitHub Actions가 Windows 빌드를 만들어 `package.json` 버전으로 릴리스를 올립니다 (버전을 올리면 새 릴리스).
 
 ## 구조
 - `src/engine.js` — 음악 분석 + 규칙 기반 채보 생성 (DOM 없음, Node에서 테스트 가능)
