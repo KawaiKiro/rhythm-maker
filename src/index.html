@@ -59,6 +59,20 @@ kbd{font:700 13px "Chakra Petch",sans-serif;background:#1d263c;border:1px solid 
 table{width:100%;border-collapse:collapse;margin:14px 0}
 td{padding:5px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-family:"Chakra Petch",sans-serif}
 .note{font-size:13px;color:var(--dim);margin-top:10px}
+#settings{z-index:7}
+.box.wide{width:min(640px,100%);max-height:92vh;overflow:auto}
+.tabs{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+.tabs button.on{background:var(--pk);border-color:var(--pk);color:#fff}
+.binds{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;margin:14px 0}
+.bind{min-height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:700 20px "Chakra Petch",sans-serif}
+.bind small{font:400 12px "Noto Sans KR",sans-serif;color:var(--dim)}
+.bind.wait{border-color:var(--pk);box-shadow:0 0 0 3px #ff3f8044;animation:blink 1s infinite}
+@keyframes blink{50%{background:#2a1a2a}}
+@media(prefers-reduced-motion:reduce){.bind.wait{animation:none}}
+.srow{display:grid;grid-template-columns:110px minmax(0,1fr) 56px;align-items:center;gap:12px;margin:12px 0}
+.srow input[type=range]{width:100%}
+.srow b{text-align:right}
+select{font:16px "Noto Sans KR",sans-serif;background:#0b101c;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:44px}
 textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:12px monospace}
 </style>
 </head>
@@ -96,10 +110,10 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
       <div class="cards" id="cards"></div>
     </div>
 
-    <div class="panel row">
-      <label for="spd">배속 <b class="num" id="spdv"></b></label><input type="range" id="spd" min="1" max="10" step="0.5">
-      <label for="sync">싱크(ms) <b class="num" id="syncv"></b></label><input type="range" id="sync" min="-200" max="200" step="5">
+    <div class="panel row" style="justify-content:space-between">
       <label><input type="checkbox" id="auto"> 오토플레이(채보 미리보기)</label>
+      <span class="meta num" id="setSum"></span>
+      <button id="openSet">⚙ 설정</button>
     </div>
 
     <div class="row" style="margin-top:20px;justify-content:space-between">
@@ -115,7 +129,7 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
 
 <div class="ov hide" id="pause"><div class="box">
   <h2>일시정지</h2>
-  <div class="row"><button id="resume">계속하기</button><button id="retry">다시 하기</button><button id="quit">곡 선택으로</button></div>
+  <div class="row"><button id="resume">계속하기</button><button id="retry">다시 하기</button><button id="pauseSet">⚙ 설정</button><button id="quit">곡 선택으로</button></div>
 </div></div>
 
 <div class="ov hide" id="result"><div class="box">
@@ -125,6 +139,29 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
   <div class="meta" id="rBest"></div>
   <table id="rTable"></table>
   <div class="row"><button id="rRetry">다시 하기</button><button id="rBack">곡 선택으로</button></div>
+</div></div>
+
+<div class="ov hide" id="settings"><div class="box wide" role="dialog" aria-label="설정">
+  <div class="row tabs" id="tabs"><button data-tab="keys" class="on">키 설정</button><button data-tab="sound">소리 설정</button><button data-tab="play">플레이</button></div>
+  <section data-pane="keys">
+    <div class="row seg" id="bindSeg"><button data-k="4">4B</button><button data-k="5">5B</button><button data-k="6">6B</button></div>
+    <div class="binds" id="binds"></div>
+    <p class="note" id="bindMsg">바꿀 칸을 누른 뒤 원하는 키를 누르세요. 이미 쓰는 키를 고르면 두 칸이 서로 바뀌어요.</p>
+    <button id="bindReset">이 모드 기본값으로</button>
+  </section>
+  <section data-pane="sound" class="hide">
+    <div class="srow"><label for="vMaster">전체 볼륨</label><input type="range" id="vMaster" min="0" max="100" step="1"><b class="num" id="vMasterV"></b></div>
+    <div class="srow"><label for="vMusic">음악 볼륨</label><input type="range" id="vMusic" min="0" max="100" step="1"><b class="num" id="vMusicV"></b></div>
+    <div class="srow"><label for="vHit">타격음 볼륨</label><input type="range" id="vHit" min="0" max="100" step="1"><b class="num" id="vHitV"></b></div>
+    <div class="srow"><label for="hitType">타격음 종류</label><select id="hitType"><option value="clap">클랩</option><option value="tick">틱</option><option value="drum">드럼</option><option value="none">끄기</option></select><button id="hitTest">▶</button></div>
+    <p class="note">타격음은 키를 누를 때마다 나요. 플레이 중에 바꿔도 바로 적용돼요.</p>
+  </section>
+  <section data-pane="play" class="hide">
+    <div class="srow"><label for="spd">배속</label><input type="range" id="spd" min="1" max="10" step="0.5"><b class="num" id="spdv"></b></div>
+    <div class="srow"><label for="sync">싱크(ms)</label><input type="range" id="sync" min="-200" max="200" step="5"><b class="num" id="syncv"></b></div>
+    <p class="note">노트가 소리보다 늦게 내려오는 것 같으면 싱크를 +로, 빠르게 내려오면 −로 옮기세요.</p>
+  </section>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="setClose">닫기 (Esc)</button></div>
 </div></div>
 
 <script>/*ENGINE*/</script>
@@ -137,7 +174,56 @@ const store = {
   set(k, v) { try { localStorage.setItem('rm.' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const S = { ac: null, buf: null, name: '', A: null, tempo: null, charts: {},
-  keys: store.get('keys', 4), diff: store.get('diff', 'HARD'), speed: store.get('speed', 4), sync: store.get('sync', 0), auto: false };
+  keys: store.get('keys', 4), diff: store.get('diff', 'HARD'), speed: store.get('speed', 4), sync: store.get('sync', 0), auto: false,
+  vol: Object.assign({ master: 0.9, music: 0.8, hit: 0.5, type: 'clap' }, store.get('vol', {})) };
+const DEF_BINDS = { 4: RG.LAYOUTS[4].keys.slice(), 5: RG.LAYOUTS[5].keys.slice(), 6: RG.LAYOUTS[6].keys.slice() };
+S.binds = (() => { const b = store.get('binds', {}), o = {};
+  for (const k of [4, 5, 6]) o[k] = Array.isArray(b[k]) && b[k].length === k && new Set(b[k]).size === k ? b[k].slice() : DEF_BINDS[k].slice();
+  return o; })();
+const KEYNAMES = { Space: 'SPACE', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', BracketLeft: '[', BracketRight: ']',
+  Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`', ShiftLeft: 'L-Shift', ShiftRight: 'R-Shift', ControlLeft: 'L-Ctrl',
+  ControlRight: 'R-Ctrl', AltLeft: 'L-Alt', AltRight: 'R-Alt', Tab: 'Tab', CapsLock: 'Caps', Enter: 'Enter', Backspace: 'BS',
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', IntlBackslash: '\\', Lang1: '한/영', Lang2: '한자' };
+const keyLabel = c => KEYNAMES[c] || (c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c.startsWith('Numpad') ? 'N' + c.slice(6) : c);
+
+// ---------- audio chain ----------
+function ensureAudio() {
+  if (!S.ac) S.ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (S.master) return;
+  const ac = S.ac;
+  S.master = ac.createGain(); S.master.connect(ac.destination);
+  S.musicG = ac.createGain(); S.musicG.connect(S.master);
+  S.hitG = ac.createGain(); S.hitG.connect(S.master);
+  const nb = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.2), ac.sampleRate), d = nb.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  S.noise = nb;
+  applyVol();
+}
+function applyVol() {
+  if (!S.master) return;
+  S.master.gain.value = S.vol.master; S.musicG.gain.value = S.vol.music; S.hitG.gain.value = S.vol.hit;
+}
+function hitSound() {
+  if (!S.master || S.vol.type === 'none' || S.vol.hit <= 0 || S.ac.state !== 'running') return;
+  const ac = S.ac, t = ac.currentTime, env = ac.createGain();
+  env.connect(S.hitG);
+  if (S.vol.type === 'clap') {
+    const n = ac.createBufferSource(), f = ac.createBiquadFilter();
+    n.buffer = S.noise; f.type = 'bandpass'; f.frequency.value = 1600; f.Q.value = 0.9;
+    n.connect(f); f.connect(env);
+    env.gain.setValueAtTime(0.9, t); env.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    n.start(t); n.stop(t + 0.1);
+  } else if (S.vol.type === 'tick') {
+    const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 2200; o.connect(env);
+    env.gain.setValueAtTime(0.25, t); env.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+    o.start(t); o.stop(t + 0.04);
+  } else {
+    const o = ac.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.12); o.connect(env);
+    env.gain.setValueAtTime(1, t); env.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    o.start(t); o.stop(t + 0.15);
+  }
+}
 
 function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -156,7 +242,7 @@ function setProgress(p, msg) {
 }
 async function loadFile(file) {
   try {
-    if (!S.ac) S.ac = new (window.AudioContext || window.webkitAudioContext)();
+    ensureAudio();
     S.name = file.name.replace(/\.[^.]+$/, '');
     setProgress(0.02, '파일 읽는 중…');
     const ab = await file.arrayBuffer();
@@ -200,7 +286,7 @@ function regen() {
 }
 function renderKeys() {
   document.querySelectorAll('#keyseg button').forEach(b => b.classList.toggle('on', +b.dataset.k === S.keys));
-  $('#keyhint').innerHTML = '키: ' + RG.LAYOUTS[S.keys].labels.map(l => `<kbd>${esc(l)}</kbd>`).join(' ');
+  $('#keyhint').innerHTML = '키: ' + S.binds[S.keys].map(c => `<kbd>${esc(keyLabel(c))}</kbd>`).join(' ');
 }
 document.querySelectorAll('#keyseg button').forEach(b => b.onclick = () => { S.keys = +b.dataset.k; store.set('keys', S.keys); regen(); });
 function renderCards() {
@@ -227,7 +313,63 @@ function renderCards() {
 // ---------- settings ----------
 const spd = $('#spd'), sync = $('#sync');
 spd.value = S.speed; sync.value = S.sync;
-const showSet = () => { $('#spdv').textContent = 'x' + (+S.speed).toFixed(1); $('#syncv').textContent = (S.sync > 0 ? '+' : '') + S.sync; };
+const showSet = () => {
+  $('#spdv').textContent = 'x' + (+S.speed).toFixed(1); $('#syncv').textContent = (S.sync > 0 ? '+' : '') + S.sync;
+  $('#setSum').textContent = `배속 x${(+S.speed).toFixed(1)} · 싱크 ${S.sync > 0 ? '+' : ''}${S.sync}ms · 볼륨 ${Math.round(S.vol.master * 100)}%`;
+};
+const VOLS = [['vMaster', 'master'], ['vMusic', 'music'], ['vHit', 'hit']];
+VOLS.forEach(([id, k]) => {
+  const el = $('#' + id);
+  el.value = Math.round(S.vol[k] * 100); $('#' + id + 'V').textContent = el.value;
+  el.oninput = () => { S.vol[k] = el.value / 100; $('#' + id + 'V').textContent = el.value; applyVol(); store.set('vol', S.vol); showSet(); };
+  if (k === 'hit') el.onchange = () => hitSound();
+});
+$('#hitType').value = S.vol.type;
+$('#hitType').onchange = e => { S.vol.type = e.target.value; store.set('vol', S.vol); hitSound(); };
+$('#hitTest').onclick = () => { ensureAudio(); if (G && G.paused) { $('#bindMsg').textContent=''; return; } if (S.ac.state !== 'running') S.ac.resume().then(hitSound); else hitSound(); };
+
+let setFrom = null, waitLane = -1, bindMode = 4;
+const setOpen = () => !$('#settings').classList.contains('hide');
+function openSettings(from) {
+  ensureAudio(); setFrom = from; waitLane = -1; bindMode = G ? G.keys : S.keys;
+  renderBinds(); $('#settings').classList.remove('hide'); $('#tabs .on').focus();
+}
+function closeSettings() {
+  waitLane = -1; $('#settings').classList.add('hide');
+  store.set('binds', S.binds);
+  if (S.A) renderKeys();
+  (setFrom === 'pause' ? $('#resume') : $('#openSet')).focus();
+}
+function renderBinds() {
+  document.querySelectorAll('#bindSeg button').forEach(b => b.classList.toggle('on', +b.dataset.k === bindMode));
+  const box = $('#binds'); box.style.setProperty('--n', bindMode);
+  box.innerHTML = S.binds[bindMode].map((c, i) =>
+    `<button class="bind${i === waitLane ? ' wait' : ''}" data-i="${i}">${i === waitLane ? '?' : esc(keyLabel(c))}<small>${i + 1}번 라인</small></button>`).join('');
+  box.querySelectorAll('.bind').forEach(b => b.onclick = () => {
+    waitLane = +b.dataset.i; renderBinds();
+    $('#bindMsg').textContent = `${waitLane + 1}번 라인에 쓸 키를 누르세요. (Esc: 취소)`;
+  });
+}
+function setBind(code) {
+  const arr = S.binds[bindMode];
+  if (['Escape', 'F11', 'F5', 'F12'].includes(code)) { $('#bindMsg').textContent = '이 키는 쓸 수 없어요. 다른 키를 눌러 주세요.'; return; }
+  const j = arr.indexOf(code), old = arr[waitLane];
+  if (j >= 0 && j !== waitLane) arr[j] = old;
+  arr[waitLane] = code;
+  $('#bindMsg').textContent = j >= 0 && j !== waitLane ? `${j + 1}번 라인과 키가 서로 바뀌었어요.` : `${waitLane + 1}번 라인 → ${keyLabel(code)}`;
+  waitLane = -1; store.set('binds', S.binds); renderBinds();
+}
+document.querySelectorAll('#bindSeg button').forEach(b => b.onclick = () => { bindMode = +b.dataset.k; waitLane = -1; renderBinds(); });
+$('#bindReset').onclick = () => { S.binds[bindMode] = DEF_BINDS[bindMode].slice(); waitLane = -1; store.set('binds', S.binds); renderBinds();
+  $('#bindMsg').textContent = bindMode + 'B 키를 기본값으로 되돌렸어요.'; };
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('#settings section').forEach(sec => sec.classList.toggle('hide', sec.dataset.pane !== b.dataset.tab));
+  waitLane = -1; renderBinds();
+});
+$('#openSet').onclick = () => openSettings('menu');
+$('#pauseSet').onclick = () => openSettings('pause');
+$('#setClose').onclick = closeSettings;
 showSet();
 spd.oninput = () => { S.speed = +spd.value; store.set('speed', S.speed); showSet(); };
 sync.oninput = () => { S.sync = +sync.value; store.set('sync', S.sync); showSet(); };
@@ -263,7 +405,7 @@ function startGame() {
   $('#menu').classList.add('hide'); $('#result').classList.add('hide'); $('#pause').classList.add('hide');
   cv.classList.remove('hide'); resize();
   if (S.ac.state === 'suspended') S.ac.resume();
-  G.src = S.ac.createBufferSource(); G.src.buffer = S.buf; G.src.connect(S.ac.destination);
+  G.src = S.ac.createBufferSource(); G.src.buffer = S.buf; G.src.connect(S.musicG);
   G.startAt = S.ac.currentTime + LEAD; G.src.start(G.startAt);
   requestAnimationFrame(loop);
 }
@@ -281,6 +423,7 @@ function press(l) {
   if (!G || G.paused || G.ended || G.pressed[l]) return;
   G.pressed[l] = true; G.flash[l] = 1;
   if (G.auto) return;
+  hitSound();
   const t = now(), a = G.lanes[l];
   for (let i = G.ptr[l]; i < a.length; i++) {
     const n = a[i];
@@ -308,7 +451,7 @@ function update(t) {
       const n = a[i];
       if (n.hit && (!n.e || n.tail)) { if (i === G.ptr[l]) G.ptr[l]++; continue; }
       if (G.auto && !n.hit && t >= n.t) {
-        n.hit = true; judge(100, 0); G.flash[l] = 1; G.pressed[l] = true;
+        n.hit = true; judge(100, 0); G.flash[l] = 1; G.pressed[l] = true; hitSound();
         G.autoUp[l] = n.e ? n.e : t + 70; if (n.e) n.hold = true; continue;
       }
       if (!n.hit && t - n.t > WIN) { n.hit = true; n.miss = true; judge(0, 0); if (n.e) { n.tail = true; judge(0, 0); } continue; }
@@ -374,7 +517,7 @@ function draw(t) {
     const x = gx + l * lw;
     ctx.fillStyle = G.pressed[l] ? COLORS[k][l] : '#1a2236'; ctx.fillRect(x + 4, jy + 18, lw - 8, 54);
     ctx.fillStyle = G.pressed[l] ? '#05070c' : '#8d9bb8'; ctx.font = '700 15px "Chakra Petch",sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(G.L.labels[l], x + lw / 2, jy + 51);
+    ctx.fillText(keyLabel(S.binds[k][l]), x + lw / 2, jy + 51);
   }
   // HUD
   ctx.textAlign = 'center';
@@ -434,20 +577,25 @@ function toMenu() {
   if (S.ac && S.ac.state === 'suspended') S.ac.resume();
 }
 function pause() { if (!G || G.ended || G.paused) return; G.paused = true; S.ac.suspend(); $('#pause').classList.remove('hide'); $('#resume').focus(); }
-function resume() { if (!G || !G.paused) return; G.paused = false; G.pressed.fill(false); $('#pause').classList.add('hide'); S.ac.resume(); }
+function resume() { if (!G || !G.paused || setOpen()) return; G.paused = false; G.pressed.fill(false); $('#pause').classList.add('hide'); S.ac.resume(); }
 $('#resume').onclick = resume; $('#retry').onclick = () => { S.ac.resume().then(startGame); }; $('#quit').onclick = toMenu;
 $('#rRetry').onclick = startGame; $('#rBack').onclick = toMenu;
 
 addEventListener('keydown', e => {
+  if (setOpen()) {
+    if (waitLane >= 0) { e.preventDefault(); if (e.code === 'Escape') { waitLane = -1; renderBinds(); $('#bindMsg').textContent = '취소했어요.'; } else setBind(e.code); }
+    else if (e.code === 'Escape') { e.preventDefault(); closeSettings(); }
+    return;
+  }
   if (G && !G.ended) {
     if (e.code === 'Escape') { e.preventDefault(); G.paused ? resume() : pause(); return; }
-    const l = G.L.keys.indexOf(e.code);
+    const l = S.binds[G.keys].indexOf(e.code);
     if (l >= 0) { e.preventDefault(); if (!e.repeat) press(l); }
     return;
   }
   if (e.code === 'Enter' && S.buf && $('#result').classList.contains('hide') && !$('#menu').classList.contains('hide') && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); startGame(); }
 });
-addEventListener('keyup', e => { if (G && !G.ended) { const l = G.L.keys.indexOf(e.code); if (l >= 0) release(l); } });
+addEventListener('keyup', e => { if (G && !G.ended && !setOpen()) { const l = S.binds[G.keys].indexOf(e.code); if (l >= 0) release(l); } });
 addEventListener('blur', () => pause());
 }
 </script>
