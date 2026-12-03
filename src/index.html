@@ -82,6 +82,11 @@ select{font:16px "Noto Sans KR",sans-serif;background:#0b101c;color:var(--ink);b
 .song-row.on .pick{border-color:var(--cy);background:#13243a}
 .song-row .del{color:#ff8fa8;flex:none}
 .lib .empty{color:var(--dim);padding:8px 2px}
+.shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.shapes button.on{border-color:var(--cy);background:#13243a}
+.shapes canvas{display:block;width:100%;height:34px;pointer-events:none}
+.prev{position:relative;min-height:170px;margin-top:8px;border-radius:12px;overflow:hidden;background:#0b1020}
+.prev canvas{position:absolute;inset:0;width:100%;height:100%}
 textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:12px monospace}
 </style>
 </head>
@@ -123,6 +128,11 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
         <span class="keys" id="keyhint"></span>
       </div>
       <div class="cards" id="cards"></div>
+      <div class="row seg" id="rndSeg" style="margin-top:14px">
+        <span class="keys">배치</span>
+        <button data-r="OFF">기본</button><button data-r="RANDOM">랜덤</button><button data-r="HALF">하프 랜덤</button><button data-r="MAX">맥스 랜덤</button>
+      </div>
+      <p class="note" id="rndHint"></p>
     </div>
 
     <div class="panel row" style="justify-content:space-between">
@@ -157,7 +167,7 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
 </div></div>
 
 <div class="ov hide" id="settings"><div class="box wide" role="dialog" aria-label="설정">
-  <div class="row tabs" id="tabs"><button data-tab="keys" class="on">키 설정</button><button data-tab="sound">소리 설정</button><button data-tab="play">플레이</button></div>
+  <div class="row tabs" id="tabs"><button data-tab="keys" class="on">키 설정</button><button data-tab="sound">소리 설정</button><button data-tab="note">노트 모양</button><button data-tab="play">플레이</button></div>
   <section data-pane="keys">
     <div class="row seg" id="bindSeg"><button data-k="4">4B</button><button data-k="5">5B</button><button data-k="6">6B</button></div>
     <div class="binds" id="binds"></div>
@@ -170,6 +180,11 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
     <div class="srow"><label for="vHit">타격음 볼륨</label><input type="range" id="vHit" min="0" max="100" step="1"><b class="num" id="vHitV"></b></div>
     <div class="srow"><label for="hitType">타격음 종류</label><select id="hitType"><option value="clap">클랩</option><option value="tick">틱</option><option value="drum">드럼</option><option value="none">끄기</option></select><button id="hitTest">▶</button></div>
     <p class="note">타격음은 키를 누를 때마다 나요. 플레이 중에 바꿔도 바로 적용돼요.</p>
+  </section>
+  <section data-pane="note" class="hide">
+    <div class="shapes" id="shapes"></div>
+    <div class="srow"><label for="nSize">노트 두께</label><input type="range" id="nSize" min="8" max="30" step="1"><b class="num" id="nSizeV"></b></div>
+    <div class="fig prev"><canvas id="shapePrev"></canvas></div>
   </section>
   <section data-pane="play" class="hide">
     <div class="srow"><label for="spd">배속</label><input type="range" id="spd" min="1" max="10" step="0.5"><b class="num" id="spdv"></b></div>
@@ -190,7 +205,46 @@ const store = {
 };
 const S = { ac: null, buf: null, name: '', A: null, tempo: null, charts: {},
   keys: store.get('keys', 4), diff: store.get('diff', 'HARD'), speed: store.get('speed', 4), sync: store.get('sync', 0), auto: false,
-  vol: Object.assign({ master: 0.9, music: 0.8, hit: 0.5, type: 'clap' }, store.get('vol', {})) };
+  vol: Object.assign({ master: 0.9, music: 0.8, hit: 0.5, type: 'clap' }, store.get('vol', {})),
+  shape: store.get('shape', 'bar'), nsize: store.get('nsize', 16), rnd: store.get('rnd', 'OFF') };
+const SHAPES = [['bar', '일자'], ['bevel', '입체'], ['round', '캡슐'], ['circle', '원'], ['diamond', '다이아'], ['arrow', '화살표']];
+const RND_HINT = { OFF: '채보 그대로 플레이해요.', RANDOM: '라인 배치를 통째로 섞어요. (곡 전체가 같은 배치)',
+  HALF: '왼쪽 손 라인끼리, 오른쪽 손 라인끼리만 섞어요.', MAX: '노트 하나하나를 무작위 라인에 놓아요. 롱노트 중인 라인과 너무 빠른 연타는 피해요.' };
+const RND_NAME = { OFF: '', RANDOM: 'RANDOM', HALF: 'HALF RANDOM', MAX: 'MAX RANDOM' };
+// note shapes: cx = centre x, cy = centre y, w = lane inner width, h = thickness
+function drawNote(g, shape, cx, cy, w, h, col, dim) {
+  g.save();
+  g.fillStyle = col;
+  if (!dim) { g.shadowColor = col; g.shadowBlur = 12; }
+  const x = cx - w / 2, y = cy - h / 2;
+  if (shape === 'round') {
+    const r = Math.min(h / 2, w / 2);
+    g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill();
+    g.shadowBlur = 0; g.fillStyle = '#ffffff88'; g.fillRect(x + r, y + 2, w - 2 * r, 2);
+  } else if (shape === 'bevel') {
+    const gr = g.createLinearGradient(0, y, 0, y + h);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, col); gr.addColorStop(1, '#00000000');
+    g.fillRect(x, y, w, h); g.shadowBlur = 0;
+    g.fillStyle = gr; g.globalAlpha = 0.55; g.fillRect(x, y, w, h); g.globalAlpha = 1;
+    g.fillStyle = '#00000055'; g.fillRect(x, y + h - 3, w, 3);
+    g.strokeStyle = '#ffffffaa'; g.lineWidth = 1; g.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+  } else if (shape === 'circle') {
+    const r = Math.min(w * 0.32, h * 0.9 + 4);
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    g.shadowBlur = 0; g.fillStyle = '#ffffffaa'; g.beginPath(); g.arc(cx - r * 0.3, cy - r * 0.3, r * 0.3, 0, Math.PI * 2); g.fill();
+  } else if (shape === 'diamond') {
+    const hw = Math.min(w * 0.42, h * 1.6 + 8), hh = h * 0.9 + 4;
+    g.beginPath(); g.moveTo(cx, cy - hh); g.lineTo(cx + hw, cy); g.lineTo(cx, cy + hh); g.lineTo(cx - hw, cy); g.closePath(); g.fill();
+    g.shadowBlur = 0; g.fillStyle = '#ffffff77'; g.beginPath(); g.moveTo(cx, cy - hh); g.lineTo(cx + hw * 0.5, cy - hh * 0.5); g.lineTo(cx - hw * 0.5, cy - hh * 0.5); g.closePath(); g.fill();
+  } else if (shape === 'arrow') {
+    const hw = w / 2, d = h * 0.9 + 4, th = Math.max(5, h * 0.7);
+    g.beginPath(); g.moveTo(cx - hw, cy - d); g.lineTo(cx, cy); g.lineTo(cx + hw, cy - d);
+    g.lineTo(cx + hw, cy - d + th); g.lineTo(cx, cy + th); g.lineTo(cx - hw, cy - d + th); g.closePath(); g.fill();
+  } else {
+    g.fillRect(x, y, w, h); g.shadowBlur = 0; g.fillStyle = '#ffffff99'; g.fillRect(x, y, w, Math.min(3, h / 3));
+  }
+  g.restore();
+}
 const DEF_BINDS = { 4: RG.LAYOUTS[4].keys.slice(), 5: RG.LAYOUTS[5].keys.slice(), 6: RG.LAYOUTS[6].keys.slice() };
 S.binds = (() => { const b = store.get('binds', {}), o = {};
   for (const k of [4, 5, 6]) o[k] = Array.isArray(b[k]) && b[k].length === k && new Set(b[k]).size === k ? b[k].slice() : DEF_BINDS[k].slice();
@@ -386,6 +440,12 @@ function renderKeys() {
   $('#keyhint').innerHTML = '키: ' + S.binds[S.keys].map(c => `<kbd>${esc(keyLabel(c))}</kbd>`).join(' ');
 }
 document.querySelectorAll('#keyseg button').forEach(b => b.onclick = () => { S.keys = +b.dataset.k; store.set('keys', S.keys); regen(); });
+function renderRnd() {
+  document.querySelectorAll('#rndSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === S.rnd));
+  $('#rndHint').textContent = RND_HINT[S.rnd];
+}
+document.querySelectorAll('#rndSeg button').forEach(b => b.onclick = () => { S.rnd = b.dataset.r; store.set('rnd', S.rnd); renderRnd(); });
+renderRnd();
 function renderCards() {
   $('#cards').innerHTML = DIFFS.map(d => {
     const c = S.charts[d];
@@ -463,10 +523,31 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('#settings section').forEach(sec => sec.classList.toggle('hide', sec.dataset.pane !== b.dataset.tab));
   waitLane = -1; renderBinds();
+  if (b.dataset.tab === 'note') renderShapes();
 });
 $('#openSet').onclick = () => openSettings('menu');
 $('#pauseSet').onclick = () => openSettings('pause');
 $('#setClose').onclick = closeSettings;
+function fitCanvas(c) { const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; c.width = w * d; c.height = h * d; const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, w, h]; }
+function renderShapes() {
+  $('#shapes').innerHTML = SHAPES.map(([id, nm]) => `<button data-s="${id}" class="${id === S.shape ? 'on' : ''}"><canvas></canvas>${nm}</button>`).join('');
+  document.querySelectorAll('#shapes button').forEach(b => {
+    b.onclick = () => { S.shape = b.dataset.s; store.set('shape', S.shape); renderShapes(); };
+    const [g, w, h] = fitCanvas(b.querySelector('canvas'));
+    drawNote(g, b.dataset.s, w / 2, h / 2, Math.min(80, w - 10), 12, '#2fe0ff');
+  });
+  $('#nSize').value = S.nsize; $('#nSizeV').textContent = S.nsize;
+  const c = $('#shapePrev'); if (!c.clientWidth) return;
+  const [g, w, h] = fitCanvas(c), k = 4, lw = Math.min(80, (w - 40) / k), gx = (w - lw * k) / 2;
+  g.fillStyle = '#0b1020'; g.fillRect(0, 0, w, h);
+  for (let l = 0; l <= k; l++) { g.fillStyle = '#ffffff18'; g.fillRect(gx + l * lw, 0, 1, h); }
+  g.fillStyle = '#ff3f80'; g.fillRect(gx, h - 22, lw * k, 3);
+  const pat = [[0, 40], [2, 40], [1, 85], [3, 120], [0, 130], [2, 150]];
+  pat.forEach(([l, y]) => drawNote(g, S.shape, gx + l * lw + lw / 2, y - 20, lw - 6, S.nsize, COLORS[4][l]));
+  const yl = 55, ye = 0; g.fillStyle = COLORS[4][3] + '66'; g.fillRect(gx + 3 * lw + 3 + (lw - 6) * 0.12, ye, (lw - 6) * 0.76, yl - ye);
+  drawNote(g, S.shape, gx + 3 * lw + lw / 2, yl, lw - 6, S.nsize, COLORS[4][3]);
+}
+$('#nSize').oninput = e => { S.nsize = +e.target.value; store.set('nsize', S.nsize); renderShapes(); };
 showSet();
 spd.oninput = () => { S.speed = +spd.value; store.set('speed', S.speed); showSet(); };
 sync.oninput = () => { S.sync = +sync.value; store.set('sync', S.sync); showSet(); };
@@ -493,12 +574,14 @@ function startGame() {
   if (!S.buf) return;
   stopAudio();
   const ch = S.charts[S.diff];
-  const notes = ch.notes.map(n => ({ t: n.t * 1000, lane: n.lane, e: n.e ? n.e * 1000 : null, hit: false, hold: false, tail: false }));
+  const placed = RG.applyRandom(ch.notes, S.keys, S.rnd, Math.random, RG.DIFFS[S.diff].jackMs / 1000);
+  const notes = placed.map(n => ({ t: n.t * 1000, lane: n.lane, e: n.e ? n.e * 1000 : null, hit: false, hold: false, tail: false }));
+  notes.sort((a, b) => a.t - b.t);
   const lanes = Array.from({ length: S.keys }, () => []);
   notes.forEach(n => lanes[n.lane].push(n));
   G = { notes, lanes, ptr: new Array(S.keys).fill(0), keys: S.keys, L: RG.LAYOUTS[S.keys], combo: 0, maxCombo: 0, sum: 0, judged: 0,
     total: notes.length + notes.filter(n => n.e).length, counts: {}, pressed: new Array(S.keys).fill(false), flash: new Array(S.keys).fill(0),
-    autoUp: new Array(S.keys).fill(0), jd: null, ended: false, paused: false, diff: S.diff, level: ch.level, auto: S.auto };
+    autoUp: new Array(S.keys).fill(0), jd: null, ended: false, paused: false, diff: S.diff, level: ch.level, auto: S.auto, rnd: RND_NAME[S.rnd] };
   $('#menu').classList.add('hide'); $('#result').classList.add('hide'); $('#pause').classList.add('hide');
   cv.classList.remove('hide'); resize();
   if (S.ac.state === 'suspended') S.ac.resume();
@@ -588,9 +671,9 @@ function draw(t) {
     G.flash[l] *= 0.86;
   }
   // notes
-  const nh = 16;
+  const nh = S.nsize;
   for (let l = 0; l < k; l++) {
-    const a = G.lanes[l], x = gx + l * lw + 3, w = lw - 6, col = COLORS[k][l];
+    const a = G.lanes[l], x = gx + l * lw + 3, w = lw - 6, col = COLORS[k][l], cx = x + w / 2;
     for (let i = G.ptr[l]; i < a.length; i++) {
       const n = a[i];
       const y = jy - (n.t - t) * px;
@@ -601,11 +684,8 @@ function draw(t) {
         ctx.fillStyle = n.miss ? '#55607a55' : col + (n.hold ? 'aa' : '66');
         ctx.fillRect(x + w * 0.12, ye, w * 0.76, yh - ye);
         ctx.fillStyle = n.miss ? '#55607a' : col; ctx.fillRect(x, ye - 4, w, 8);
-        if (!n.hit || n.hold) { ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fillRect(x, yh - nh / 2, w, nh); ctx.shadowBlur = 0; }
-      } else if (!n.hit) {
-        ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fillRect(x, y - nh / 2, w, nh); ctx.shadowBlur = 0;
-        ctx.fillStyle = '#ffffff99'; ctx.fillRect(x, y - nh / 2, w, 3);
-      }
+        if (!n.hit || n.hold) drawNote(ctx, S.shape, cx, yh, w, nh, col);
+      } else if (!n.hit) drawNote(ctx, S.shape, cx, y, w, nh, col);
     }
   }
   // judge line & keys
@@ -635,7 +715,7 @@ function draw(t) {
   ctx.textAlign = 'left'; ctx.fillStyle = '#eef3ff'; ctx.font = '700 18px "Noto Sans KR",sans-serif';
   ctx.fillText(S.name.slice(0, 40), 20, 34);
   ctx.fillStyle = '#8d9bb8'; ctx.font = '700 14px "Chakra Petch",sans-serif';
-  ctx.fillText(`${G.keys}B ${G.diff} Lv.${G.level}${G.auto ? ' · AUTO' : ''}`, 20, 56);
+  ctx.fillText(`${G.keys}B ${G.diff} Lv.${G.level}${G.rnd ? ' · ' + G.rnd : ''}${G.auto ? ' · AUTO' : ''}`, 20, 56);
   ctx.textAlign = 'right'; ctx.fillStyle = '#2fe0ff'; ctx.font = '700 28px "Chakra Petch",sans-serif';
   ctx.fillText(rate.toFixed(2) + '%', W - 20, 40);
   ctx.fillStyle = '#8d9bb8'; ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.fillText('RATE', W - 20, 58);
@@ -660,7 +740,7 @@ function finish() {
   const best = store.get(key, 0);
   if (!G.auto && rate > best) store.set(key, rate);
   $('#rTitle').textContent = G.auto ? 'AUTO PLAY' : rate >= 100 ? 'PERFECT PLAY' : G.counts.BREAK ? 'CLEAR' : 'MAX COMBO';
-  $('#rSong').textContent = `${S.name} · ${G.keys}B ${G.diff} Lv.${G.level}`;
+  $('#rSong').textContent = `${S.name} · ${G.keys}B ${G.diff} Lv.${G.level}${G.rnd ? ' · ' + G.rnd : ''}`;
   $('#rRate').textContent = rate.toFixed(2) + '%';
   $('#rBest').textContent = G.auto ? '오토플레이는 기록되지 않아요' : rate > best ? 'NEW RECORD!' : `최고 기록 ${best.toFixed(2)}%`;
   const rows = [['MAX 100%', '100'], ['MAX 90%', '90'], ['MAX 80%', '80'], ['MAX 70%', '70'], ['MAX 60% 이하', '60↓'], ['BREAK', 'BREAK']];

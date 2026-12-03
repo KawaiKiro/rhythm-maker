@@ -408,6 +408,50 @@
     return issues;
   };
 
+  // ---------- DJMAX-style lane randomizers ----------
+  // notes: [{t, lane, e}] (seconds or ms - only relative order matters; jackGap in same unit)
+  RG.RANDOM_MODES = ['OFF', 'RANDOM', 'HALF', 'MAX'];
+  RG.applyRandom = function (notes, keys, mode, rand, jackGap) {
+    rand = rand || Math.random;
+    const out = notes.map(n => Object.assign({}, n));
+    if (mode === 'OFF' || !mode || keys < 2) return out;
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+    const ident = p => p.every((v, i) => v === i);
+    if (mode === 'RANDOM' || mode === 'HALF') {
+      let perm, tries = 0;
+      do {
+        if (mode === 'RANDOM') perm = shuffle([...Array(keys).keys()]);
+        else {
+          const half = Math.floor(keys / 2), left = [...Array(half).keys()], right = left.map(i => keys - half + i);
+          perm = [...Array(keys).keys()];
+          const sl = shuffle(left.slice()), sr = shuffle(right.slice());
+          left.forEach((l, i) => perm[l] = sl[i]); right.forEach((r, i) => perm[r] = sr[i]);
+        }
+      } while (ident(perm) && ++tries < 20);
+      out.forEach(n => n.lane = perm[n.lane]);
+      return out;
+    }
+    // MAX: every note (chord) gets new lanes; respects held long notes and avoids fast jacks when possible
+    out.sort((a, b) => a.t - b.t || a.lane - b.lane);
+    const busy = new Array(keys).fill(-Infinity), last = new Array(keys).fill(-Infinity);
+    jackGap = jackGap || 0;
+    for (let i = 0; i < out.length;) {
+      let j = i; while (j < out.length && Math.abs(out[j].t - out[i].t) < 1e-6) j++;
+      const t = out[i].t, used = [];
+      for (let k = i; k < j; k++) {
+        const free = [...Array(keys).keys()].filter(l => busy[l] < t && !used.includes(l));
+        const comfy = free.filter(l => t - last[l] >= jackGap);
+        const pool = comfy.length ? comfy : free;
+        const l = pool.length ? pool[Math.floor(rand() * pool.length)] : out[k].lane;
+        out[k].lane = l; used.push(l);
+        last[l] = out[k].e || t;
+        if (out[k].e) busy[l] = out[k].e;
+      }
+      i = j;
+    }
+    return out;
+  };
+
   root.RG = RG;
   if (typeof module !== 'undefined') module.exports = RG;
 })(typeof window !== 'undefined' ? window : globalThis);
