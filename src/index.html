@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Rhythm Maker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
@@ -51,7 +51,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
 .keys{color:var(--dim);font-size:14px}
 kbd{font:700 13px "Chakra Petch",sans-serif;background:#1d263c;border:1px solid #34446a;border-bottom-width:3px;border-radius:6px;padding:2px 7px;color:var(--ink)}
 .hide{display:none!important}
-#game{position:fixed;inset:0;width:100vw;height:100vh;background:#05070c;display:block}
+#game{position:fixed;inset:0;width:100vw;height:100vh;background:#05070c;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
 .ov{position:fixed;inset:0;background:#05070ccc;display:grid;place-items:center;padding:16px;z-index:5}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;width:min(460px,100%)}
 .box h2{margin:0 0 12px;font:700 28px "Chakra Petch","Noto Sans KR",sans-serif}
@@ -87,6 +87,10 @@ select{font:16px "Noto Sans KR",sans-serif;background:#0b101c;color:var(--ink);b
 .shapes canvas{display:block;width:100%;height:34px;pointer-events:none}
 .prev{position:relative;min-height:170px;margin-top:8px;border-radius:12px;overflow:hidden;background:#0b1020}
 .prev canvas{position:absolute;inset:0;width:100%;height:100%}
+@media(pointer:coarse){.key-only{display:none}}@media(pointer:fine){.touch-only{display:none}}
+.res{display:flex;align-items:center;gap:18px;margin:10px 0}
+.grade{font:700 72px/1 "Chakra Petch",sans-serif;min-width:1.6em}
+.res .big{font-size:40px;color:var(--ink)}.res .rate{color:var(--cy);font-size:20px}
 textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:12px monospace}
 </style>
 </head>
@@ -150,7 +154,8 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
       <button class="start" id="go">START ▶</button>
       <div class="row"><button id="copy">채보 JSON 복사</button></div>
     </div>
-    <p class="note">플레이 중 <kbd>Esc</kbd> 일시정지 · 메뉴에서 <kbd>Enter</kbd> 시작 · 노트가 소리보다 늦거나 빠르게 느껴지면 싱크를 조정하세요.</p>
+    <p class="note touch-only">플레이 중 레인을 터치해서 쳐요. 왼쪽 위 Ⅱ 버튼으로 일시정지할 수 있어요.</p>
+    <p class="note key-only">플레이 중 <kbd>Esc</kbd> 일시정지 · 메뉴에서 <kbd>Enter</kbd> 시작 · 노트가 소리보다 늦거나 빠르게 느껴지면 싱크를 조정하세요.</p>
     <textarea id="jsonOut" class="hide" readonly></textarea>
   </div>
 </div>
@@ -165,7 +170,7 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
 <div class="ov hide" id="result"><div class="box">
   <h2 id="rTitle">RESULT</h2>
   <div class="meta" id="rSong"></div>
-  <div class="big" id="rRate"></div>
+  <div class="res"><div class="grade" id="rGrade"></div><div><div class="big num" id="rScore"></div><div class="num rate" id="rRate"></div></div></div>
   <div class="meta" id="rBest"></div>
   <table id="rTable"></table>
   <div class="row"><button id="rRetry">다시 하기</button><button id="rBack">곡 선택으로</button></div>
@@ -598,7 +603,7 @@ function startGame() {
   notes.forEach(n => lanes[n.lane].push(n));
   G = { notes, lanes, ptr: new Array(S.keys).fill(0), keys: S.keys, L: RG.LAYOUTS[S.keys], combo: 0, maxCombo: 0, sum: 0, judged: 0,
     total: notes.length + notes.filter(n => n.e).length, counts: {}, pressed: new Array(S.keys).fill(false), flash: new Array(S.keys).fill(0),
-    autoUp: new Array(S.keys).fill(0), jd: null, ended: false, paused: false, diff: S.diff, level: ch.level, auto: S.auto, rnd: RND_NAME[S.rnd] };
+    autoUp: new Array(S.keys).fill(0), jd: null, score: 0, fever: 1, gauge: 0, maxFever: 1, feverAt: 0, ended: false, paused: false, diff: S.diff, level: ch.level, auto: S.auto, rnd: RND_NAME[S.rnd] };
   $('#menu').classList.add('hide'); $('#result').classList.add('hide'); $('#pause').classList.add('hide');
   cv.classList.remove('hide'); resize();
   if (S.ac.state === 'suspended') S.ac.resume();
@@ -609,11 +614,25 @@ function startGame() {
 function stopAudio() { if (G && G.src) { try { G.src.stop(); } catch (e) {} G.src = null; } }
 const now = () => (S.ac.currentTime - G.startAt) * 1000 - S.sync - (S.ac.outputLatency || 0) * 1000;
 
+// FEVER: the gauge fills while the combo continues; each full gauge raises the multiplier (x1 -> x5). BREAK resets it.
+const FEVER_NOTES = 40, FEVER_MAX = 5;
+const FEVER_COL = ['', '#ffffff', '#59f0a6', '#2fe0ff', '#ffd23f', '#ff3f80'];
+function gradeOf(rate) {
+  return rate >= 99.5 ? 'S+' : rate >= 98 ? 'S' : rate >= 95 ? 'A+' : rate >= 90 ? 'A' : rate >= 85 ? 'B' : rate >= 80 ? 'C' : rate >= 70 ? 'D' : 'F';
+}
+const GRADE_COL = { 'S+': '#ffd23f', S: '#ffd23f', 'A+': '#2fe0ff', A: '#2fe0ff', B: '#59f0a6', C: '#eef3ff', D: '#ff9f43', F: '#ff4d6d' };
 function judge(p, err) {
   G.judged++; G.sum += p;
   const key = p === 0 ? 'BREAK' : p >= 100 ? '100' : p >= 90 ? '90' : p >= 80 ? '80' : p >= 70 ? '70' : '60↓';
   G.counts[key] = (G.counts[key] || 0) + 1;
-  if (p > 0) { G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo); } else G.combo = 0;
+  if (p > 0) {
+    G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo);
+    G.score += Math.round(p * G.fever);
+    if (G.fever < FEVER_MAX) {
+      G.gauge += p / 100 / FEVER_NOTES;
+      if (G.gauge >= 1) { G.fever++; G.gauge = G.fever < FEVER_MAX ? 0 : 1; G.feverAt = performance.now(); G.maxFever = Math.max(G.maxFever, G.fever); }
+    }
+  } else { G.combo = 0; G.fever = 1; G.gauge = 0; }
   G.jd = { p, err, at: performance.now() };
 }
 function press(l) {
@@ -660,9 +679,17 @@ function update(t) {
 
 const COLORS = { 4: ['#ffffff', '#2fe0ff', '#2fe0ff', '#ffffff'], 5: ['#ffffff', '#2fe0ff', '#ffd23f', '#2fe0ff', '#ffffff'],
   6: ['#ffffff', '#2fe0ff', '#ffffff', '#ffffff', '#2fe0ff', '#ffffff'] };
-function draw(t) {
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+function geom() {
   const W = innerWidth, H = innerHeight, k = G.keys;
-  const lw = Math.min(92, (W * 0.6) / k), gw = lw * k, gx = (W - gw) / 2, jy = H - 140;
+  const narrow = W < 700;
+  const lw = narrow ? Math.min(110, (W * 0.96) / k) : Math.min(92, (W * 0.6) / k);
+  const gw = lw * k, gx = (W - gw) / 2, jy = H - (IS_TOUCH ? 170 : 140);
+  return { W, H, k, lw, gw, gx, jy };
+}
+const PAUSE_BTN = { x: 12, y: 70, w: 48, h: 48 };
+function draw(t) {
+  const { W, H, k, lw, gw, gx, jy } = geom();
   const px = S.speed * 0.1;
   ctx.fillStyle = '#05070c'; ctx.fillRect(0, 0, W, H);
   // gear
@@ -709,12 +736,26 @@ function draw(t) {
   ctx.fillStyle = '#ff3f80'; ctx.shadowColor = '#ff3f80'; ctx.shadowBlur = 16; ctx.fillRect(gx, jy - 2, gw, 4); ctx.shadowBlur = 0;
   for (let l = 0; l < k; l++) {
     const x = gx + l * lw;
-    ctx.fillStyle = G.pressed[l] ? COLORS[k][l] : '#1a2236'; ctx.fillRect(x + 4, jy + 18, lw - 8, 54);
-    ctx.fillStyle = G.pressed[l] ? '#05070c' : '#8d9bb8'; ctx.font = '700 15px "Chakra Petch",sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(keyLabel(S.binds[k][l]), x + lw / 2, jy + 51);
+    const kh = IS_TOUCH ? 120 : 54;
+    ctx.fillStyle = G.pressed[l] ? COLORS[k][l] : '#1a2236'; ctx.fillRect(x + 4, jy + 18, lw - 8, kh);
+    if (!IS_TOUCH) {
+      ctx.fillStyle = G.pressed[l] ? '#05070c' : '#8d9bb8'; ctx.font = '700 15px "Chakra Petch",sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(keyLabel(S.binds[k][l]), x + lw / 2, jy + 51);
+    }
   }
   // HUD
   ctx.textAlign = 'center';
+  // fever gauge beside the gear
+  {
+    const fx = gx + gw + 8, fh = Math.min(320, jy - 120), fy = jy - fh, col = FEVER_COL[Math.min(FEVER_MAX, G.fever + 1)];
+    ctx.fillStyle = '#ffffff14'; ctx.fillRect(fx, fy, 8, fh);
+    ctx.fillStyle = G.fever >= FEVER_MAX ? FEVER_COL[FEVER_MAX] : col; ctx.fillRect(fx, fy + fh * (1 - G.gauge), 8, fh * G.gauge);
+  }
+  if (G.fever > 1) {
+    const pop = Math.max(0, 1 - (performance.now() - G.feverAt) / 400);
+    ctx.fillStyle = FEVER_COL[G.fever]; ctx.font = `700 ${Math.round(22 + 14 * pop)}px "Chakra Petch",sans-serif`;
+    ctx.fillText('FEVER x' + G.fever, W / 2, H * 0.32 - 62);
+  }
   if (G.combo > 1) {
     ctx.fillStyle = '#ffffff'; ctx.font = '700 64px "Chakra Petch",sans-serif'; ctx.fillText(G.combo, W / 2, H * 0.32);
     ctx.fillStyle = '#8d9bb8'; ctx.font = '700 14px "Chakra Petch",sans-serif'; ctx.fillText('COMBO', W / 2, H * 0.32 + 22);
@@ -733,9 +774,16 @@ function draw(t) {
   ctx.fillText(S.name.slice(0, 40), 20, 34);
   ctx.fillStyle = '#8d9bb8'; ctx.font = '700 14px "Chakra Petch",sans-serif';
   ctx.fillText(`${G.keys}B ${G.diff} Lv.${G.level}${G.rnd ? ' · ' + G.rnd : ''}${G.auto ? ' · AUTO' : ''}`, 20, 56);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#2fe0ff'; ctx.font = '700 28px "Chakra Petch",sans-serif';
-  ctx.fillText(rate.toFixed(2) + '%', W - 20, 40);
-  ctx.fillStyle = '#8d9bb8'; ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.fillText('RATE', W - 20, 58);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#eef3ff'; ctx.font = '700 28px "Chakra Petch",sans-serif';
+  ctx.fillText(G.score.toLocaleString('en-US'), W - 20, 40);
+  ctx.fillStyle = '#2fe0ff'; ctx.font = '700 16px "Chakra Petch",sans-serif';
+  ctx.fillText(rate.toFixed(2) + '%', W - 20, 62);
+  ctx.fillStyle = GRADE_COL[gradeOf(rate)]; ctx.font = '700 22px "Chakra Petch",sans-serif';
+  ctx.fillText(gradeOf(rate), W - 20, 90);
+  if (IS_TOUCH) {
+    const b = PAUSE_BTN; ctx.fillStyle = '#ffffff22'; ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = '#eef3ff'; ctx.fillRect(b.x + 16, b.y + 13, 6, 22); ctx.fillRect(b.x + 27, b.y + 13, 6, 22);
+  }
   const prog = Math.max(0, Math.min(1, t / (S.A.duration * 1000)));
   ctx.fillStyle = '#1c2438'; ctx.fillRect(0, 0, W, 4); ctx.fillStyle = '#2fe0ff'; ctx.fillRect(0, 0, W * prog, 4);
   if (t < 0) { ctx.textAlign = 'center'; ctx.fillStyle = '#ffffffcc'; ctx.font = '700 22px "Chakra Petch",sans-serif'; ctx.fillText('READY', W / 2, H * 0.45); }
@@ -754,15 +802,19 @@ function finish() {
   G.ended = true; stopAudio();
   const rate = G.total ? (G.sum / Math.max(G.total, G.judged)) : 0;
   const key = `best.${S.name}.${G.keys}.${G.diff}`;
-  const best = store.get(key, 0);
+  const best = store.get(key, 0), bestScore = store.get('score.' + key, 0);
   if (!G.auto && rate > best) store.set(key, rate);
+  if (!G.auto && G.score > bestScore) store.set('score.' + key, G.score);
+  const grade = gradeOf(rate);
   $('#rTitle').textContent = G.auto ? 'AUTO PLAY' : rate >= 100 ? 'PERFECT PLAY' : G.counts.BREAK ? 'CLEAR' : 'MAX COMBO';
+  $('#rGrade').textContent = grade; $('#rGrade').style.color = GRADE_COL[grade];
+  $('#rScore').textContent = G.score.toLocaleString('en-US');
   $('#rSong').textContent = `${S.name} · ${G.keys}B ${G.diff} Lv.${G.level}${G.rnd ? ' · ' + G.rnd : ''}`;
   $('#rRate').textContent = rate.toFixed(2) + '%';
-  $('#rBest').textContent = G.auto ? '오토플레이는 기록되지 않아요' : rate > best ? 'NEW RECORD!' : `최고 기록 ${best.toFixed(2)}%`;
+  $('#rBest').textContent = G.auto ? '오토플레이는 기록되지 않아요' : G.score > bestScore ? 'NEW RECORD!' : `최고 점수 ${bestScore.toLocaleString('en-US')} · 최고 정확도 ${best.toFixed(2)}%`;
   const rows = [['MAX 100%', '100'], ['MAX 90%', '90'], ['MAX 80%', '80'], ['MAX 70%', '70'], ['MAX 60% 이하', '60↓'], ['BREAK', 'BREAK']];
   $('#rTable').innerHTML = rows.map(([n, k]) => `<tr><td>${n}</td><td>${G.counts[k] || 0}</td></tr>`).join('') +
-    `<tr><td>MAX COMBO</td><td>${G.maxCombo} / ${G.total}</td></tr>`;
+    `<tr><td>MAX COMBO</td><td>${G.maxCombo} / ${G.total}</td></tr><tr><td>최대 FEVER</td><td>x${G.maxFever}</td></tr>`;
   $('#result').classList.remove('hide');
 }
 function toMenu() {
@@ -771,7 +823,7 @@ function toMenu() {
   if (S.ac && S.ac.state === 'suspended') S.ac.resume();
 }
 function pause() { if (!G || G.ended || G.paused) return; G.paused = true; S.ac.suspend(); $('#pause').classList.remove('hide'); $('#resume').focus(); }
-function resume() { if (!G || !G.paused || setOpen()) return; G.paused = false; G.pressed.fill(false); $('#pause').classList.add('hide'); S.ac.resume(); }
+function resume() { if (!G || !G.paused || setOpen()) return; G.paused = false; G.pressed.fill(false); touchLane.clear(); laneTouches.fill(0); $('#pause').classList.add('hide'); S.ac.resume(); }
 $('#resume').onclick = resume; $('#retry').onclick = () => { S.ac.resume().then(startGame); }; $('#quit').onclick = toMenu;
 $('#rRetry').onclick = startGame; $('#rBack').onclick = toMenu;
 
@@ -791,6 +843,42 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { if (G && !G.ended && !setOpen()) { const l = S.binds[G.keys].indexOf(e.code); if (l >= 0) release(l); } });
 addEventListener('blur', () => pause());
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+// ---------- touch input: tap anywhere in a lane column ----------
+const touchLane = new Map(), laneTouches = [0, 0, 0, 0, 0, 0, 0, 0];
+function laneAt(x) {
+  const { k, lw, gx } = geom();
+  const l = Math.floor((x - gx) / lw);
+  if (x < gx - lw * 0.5 || x > gx + lw * k + lw * 0.5) return -1;
+  return Math.max(0, Math.min(k - 1, l));
+}
+function touchDown(l) { if (l < 0) return; if (laneTouches[l]++ === 0) press(l); }
+function touchUp(l) { if (l < 0) return; laneTouches[l] = Math.max(0, laneTouches[l] - 1); if (laneTouches[l] === 0) release(l); }
+cv.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (!G || G.ended) return;
+  for (const tc of e.changedTouches) {
+    const b = PAUSE_BTN;
+    if (tc.clientX >= b.x && tc.clientX <= b.x + b.w && tc.clientY >= b.y && tc.clientY <= b.y + b.h) { pause(); continue; }
+    if (G.paused) continue;
+    const l = laneAt(tc.clientX); touchLane.set(tc.identifier, l); touchDown(l);
+  }
+}, { passive: false });
+cv.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!G || G.ended || G.paused) return;
+  for (const tc of e.changedTouches) {
+    if (!touchLane.has(tc.identifier)) continue;
+    const old = touchLane.get(tc.identifier), l = laneAt(tc.clientX);
+    if (l !== old) { touchUp(old); touchLane.set(tc.identifier, l); touchDown(l); }
+  }
+}, { passive: false });
+const endTouch = e => {
+  e.preventDefault();
+  for (const tc of e.changedTouches) { if (!touchLane.has(tc.identifier)) continue; touchUp(touchLane.get(tc.identifier)); touchLane.delete(tc.identifier); }
+};
+cv.addEventListener('touchend', endTouch, { passive: false });
+cv.addEventListener('touchcancel', endTouch, { passive: false });
 }
 </script>
 </body>

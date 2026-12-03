@@ -1,4 +1,4 @@
-name: Build Windows release
+name: Build release (Windows + Android)
 on:
   push:
     branches: [main]
@@ -6,8 +6,10 @@ on:
 permissions:
   contents: write
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    outputs:
+      v: ${{ steps.ver.outputs.v }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,9 +30,34 @@ jobs:
           name: Rhythm Maker ${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
           body: |
-            ## 실행 방법
-            1. 아래 `RhythmMaker-win32-x64.zip` 다운로드
-            2. 압축 풀기
-            3. `RhythmMaker.exe` 실행 → 노래 파일 끌어다 놓기
+            ## PC (Windows)
+            1. `RhythmMaker-win32-x64.zip` 다운로드 → 압축 풀기 → `RhythmMaker.exe` 실행
             SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 누르세요.
+
+            ## 모바일 (Android)
+            1. 휴대폰에서 `RhythmMaker.apk` 다운로드 → 열기
+            2. '출처를 알 수 없는 앱 설치'를 허용하면 설치돼요.
           files: RhythmMaker-win32-x64.zip
+  android:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run android:prepare
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk RhythmMaker.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.windows.outputs.v }}
+          files: RhythmMaker.apk

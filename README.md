@@ -2,6 +2,11 @@
 
 DJMAX 스타일 혼자 하는 리듬게임 (PC). 노래 파일을 넣으면 채보를 자동으로 만들어 줍니다.
 
+## 실행 방법 (Android)
+1. 휴대폰으로 [Releases](../../releases)에서 `RhythmMaker.apk` 다운로드
+2. 열어서 설치 ('출처를 알 수 없는 앱' 허용 필요)
+3. 레인을 터치해서 플레이, 왼쪽 위 Ⅱ 버튼으로 일시정지. 넣은 노래는 앱 안에 저장돼요.
+
 ## 실행 방법 (Windows)
 1. [Releases](../../releases)에서 `RhythmMaker-win32-x64.zip` 다운로드
 2. 압축 풀기
@@ -30,6 +35,7 @@ DJMAX 스타일 혼자 하는 리듬게임 (PC). 노래 파일을 넣으면 채�
 - 노트 모양 6종(일자·입체·캡슐·원·다이아·화살표)과 두께 조절
 - 배치 옵션: 랜덤 / 하프 랜덤 / 맥스 랜덤 (맥스 랜덤은 롱노트 중인 라인과 너무 빠른 연타를 피함)
 - **학습 패턴 채보 생성**: DJMAX 공개 채보(ez2pattern.kr, 4B 478 · 5B 425 · 6B 420개)에서 배운 통계로 라인 배치·동시치기·롱노트 비율·레벨을 정해요. 타이밍은 항상 노래 분석에서 나와요. 메뉴에서 '규칙 기반'으로 바꿔 비교할 수 있어요.
+- 점수 · 등급(S+ ~ F) · **FEVER** 배율: 콤보를 이어가면 게이지가 차서 x1 → x5까지 올라가고, BREAK가 나면 x1로 돌아가요. 최고 점수 저장
 - 채보 JSON 내보내기
 
 ## 개발
@@ -38,6 +44,7 @@ npm install
 npm start          # 실행
 npm test           # 채보 엔진 테스트 (합성 음원으로 BPM·박 위치·편의 규칙 검증)
 npm run dist:win   # Windows 빌드 (dist/)
+npm run android:prepare && npm run android:apk   # Android APK (Android SDK + JDK 21 필요)
 ```
 main에 푸시하면 GitHub Actions가 Windows 빌드를 만들어 `package.json` 버전으로 릴리스를 올립니다 (버전을 올리면 새 릴리스).
 
