@@ -603,7 +603,7 @@ function startGame() {
   notes.forEach(n => lanes[n.lane].push(n));
   G = { notes, lanes, ptr: new Array(S.keys).fill(0), keys: S.keys, L: RG.LAYOUTS[S.keys], combo: 0, maxCombo: 0, sum: 0, judged: 0,
     total: notes.length + notes.filter(n => n.e).length, counts: {}, pressed: new Array(S.keys).fill(false), flash: new Array(S.keys).fill(0),
-    autoUp: new Array(S.keys).fill(0), jd: null, score: 0, fever: 1, gauge: 0, maxFever: 1, feverAt: 0, ended: false, paused: false, diff: S.diff, level: ch.level, auto: S.auto, rnd: RND_NAME[S.rnd] };
+    autoUp: new Array(S.keys).fill(0), jd: null, score: 0, ended: false, paused: false, diff: S.diff, level: ch.level, auto: S.auto, rnd: RND_NAME[S.rnd] };
   $('#menu').classList.add('hide'); $('#result').classList.add('hide'); $('#pause').classList.add('hide');
   cv.classList.remove('hide'); resize();
   if (S.ac.state === 'suspended') S.ac.resume();
@@ -614,9 +614,6 @@ function startGame() {
 function stopAudio() { if (G && G.src) { try { G.src.stop(); } catch (e) {} G.src = null; } }
 const now = () => (S.ac.currentTime - G.startAt) * 1000 - S.sync - (S.ac.outputLatency || 0) * 1000;
 
-// FEVER: the gauge fills while the combo continues; each full gauge raises the multiplier (x1 -> x5). BREAK resets it.
-const FEVER_NOTES = 40, FEVER_MAX = 5;
-const FEVER_COL = ['', '#ffffff', '#59f0a6', '#2fe0ff', '#ffd23f', '#ff3f80'];
 function gradeOf(rate) {
   return rate >= 99.5 ? 'S+' : rate >= 98 ? 'S' : rate >= 95 ? 'A+' : rate >= 90 ? 'A' : rate >= 85 ? 'B' : rate >= 80 ? 'C' : rate >= 70 ? 'D' : 'F';
 }
@@ -627,12 +624,8 @@ function judge(p, err) {
   G.counts[key] = (G.counts[key] || 0) + 1;
   if (p > 0) {
     G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo);
-    G.score += Math.round(p * G.fever);
-    if (G.fever < FEVER_MAX) {
-      G.gauge += p / 100 / FEVER_NOTES;
-      if (G.gauge >= 1) { G.fever++; G.gauge = G.fever < FEVER_MAX ? 0 : 1; G.feverAt = performance.now(); G.maxFever = Math.max(G.maxFever, G.fever); }
-    }
-  } else { G.combo = 0; G.fever = 1; G.gauge = 0; }
+    G.score += p;
+  } else G.combo = 0;
   G.jd = { p, err, at: performance.now() };
 }
 function press(l) {
@@ -745,17 +738,6 @@ function draw(t) {
   }
   // HUD
   ctx.textAlign = 'center';
-  // fever gauge beside the gear
-  {
-    const fx = gx + gw + 8, fh = Math.min(320, jy - 120), fy = jy - fh, col = FEVER_COL[Math.min(FEVER_MAX, G.fever + 1)];
-    ctx.fillStyle = '#ffffff14'; ctx.fillRect(fx, fy, 8, fh);
-    ctx.fillStyle = G.fever >= FEVER_MAX ? FEVER_COL[FEVER_MAX] : col; ctx.fillRect(fx, fy + fh * (1 - G.gauge), 8, fh * G.gauge);
-  }
-  if (G.fever > 1) {
-    const pop = Math.max(0, 1 - (performance.now() - G.feverAt) / 400);
-    ctx.fillStyle = FEVER_COL[G.fever]; ctx.font = `700 ${Math.round(22 + 14 * pop)}px "Chakra Petch",sans-serif`;
-    ctx.fillText('FEVER x' + G.fever, W / 2, H * 0.32 - 62);
-  }
   if (G.combo > 1) {
     ctx.fillStyle = '#ffffff'; ctx.font = '700 64px "Chakra Petch",sans-serif'; ctx.fillText(G.combo, W / 2, H * 0.32);
     ctx.fillStyle = '#8d9bb8'; ctx.font = '700 14px "Chakra Petch",sans-serif'; ctx.fillText('COMBO', W / 2, H * 0.32 + 22);
@@ -814,7 +796,7 @@ function finish() {
   $('#rBest').textContent = G.auto ? '오토플레이는 기록되지 않아요' : G.score > bestScore ? 'NEW RECORD!' : `최고 점수 ${bestScore.toLocaleString('en-US')} · 최고 정확도 ${best.toFixed(2)}%`;
   const rows = [['MAX 100%', '100'], ['MAX 90%', '90'], ['MAX 80%', '80'], ['MAX 70%', '70'], ['MAX 60% 이하', '60↓'], ['BREAK', 'BREAK']];
   $('#rTable').innerHTML = rows.map(([n, k]) => `<tr><td>${n}</td><td>${G.counts[k] || 0}</td></tr>`).join('') +
-    `<tr><td>MAX COMBO</td><td>${G.maxCombo} / ${G.total}</td></tr><tr><td>최대 FEVER</td><td>x${G.maxFever}</td></tr>`;
+    `<tr><td>MAX COMBO</td><td>${G.maxCombo} / ${G.total}</td></tr>`;
   $('#result').classList.remove('hide');
 }
 function toMenu() {

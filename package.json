@@ -1,7 +1,7 @@
 {
   "name": "rhythm-maker",
   "productName": "RhythmMaker",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "DJMAX-style rhythm game with automatic chart generation",
   "main": "main.js",
   "scripts": {
