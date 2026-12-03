@@ -133,6 +133,11 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
         <button data-r="OFF">기본</button><button data-r="RANDOM">랜덤</button><button data-r="HALF">하프 랜덤</button><button data-r="MAX">맥스 랜덤</button>
       </div>
       <p class="note" id="rndHint"></p>
+      <div class="row seg" id="genSeg">
+        <span class="keys">채보 생성</span>
+        <button data-g="1">학습 패턴</button><button data-g="0">규칙 기반</button>
+      </div>
+      <p class="note" id="genHint"></p>
     </div>
 
     <div class="panel row" style="justify-content:space-between">
@@ -432,6 +437,7 @@ refreshLib();
 
 // ---------- charts ----------
 function regen() {
+  RG.MODEL = S.useModel ? MODEL_DATA : null;
   for (const d of DIFFS) S.charts[d] = RG.generate(S.A, S.tempo, S.keys, d, S.seed);
   renderKeys(); renderCards();
 }
@@ -440,6 +446,17 @@ function renderKeys() {
   $('#keyhint').innerHTML = '키: ' + S.binds[S.keys].map(c => `<kbd>${esc(keyLabel(c))}</kbd>`).join(' ');
 }
 document.querySelectorAll('#keyseg button').forEach(b => b.onclick = () => { S.keys = +b.dataset.k; store.set('keys', S.keys); regen(); });
+S.useModel = store.get('useModel', true);
+const MODEL_DATA = RG.MODEL || null;
+function renderGen() {
+  document.querySelectorAll('#genSeg button').forEach(b => b.classList.toggle('on', (b.dataset.g === '1') === S.useModel));
+  $('#genSeg').classList.toggle('hide', !MODEL_DATA);
+  $('#genHint').textContent = !MODEL_DATA ? '' : S.useModel
+    ? 'DJMAX 공개 채보 1,323개에서 배운 배치 습관(계단·트릴·동시치기 모양)과 레벨 기준으로 새 채보를 만들어요.'
+    : '직접 정한 규칙만으로 채보를 만들어요.';
+}
+document.querySelectorAll('#genSeg button').forEach(b => b.onclick = () => { S.useModel = b.dataset.g === '1'; store.set('useModel', S.useModel); renderGen(); if (S.A) regen(); });
+renderGen();
 function renderRnd() {
   document.querySelectorAll('#rndSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === S.rnd));
   $('#rndHint').textContent = RND_HINT[S.rnd];

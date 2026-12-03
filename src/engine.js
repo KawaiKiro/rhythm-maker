@@ -275,6 +275,7 @@
     }
 
     // 4) lanes, chords, long notes
+    const LM = RG.patternModel(keys, diffName);
     const notes = [];
     const laneLast = new Array(keys).fill(-99);
     const laneBusy = new Array(keys).fill(-1);
@@ -289,7 +290,7 @@
       // chord size
       let size = 1;
       const strongEnough = c.s >= P.chordThr * (1.15 - 0.3 * Math.min(1, c.inten));
-      if (strongEnough && R() < P.chordP) {
+      if (strongEnough && R() < (LM ? LM.chordP : P.chordP)) {
         if (diffName === 'EASY') { if (c.lvl === 0 && c.g % 8 === 0) size = 2; }
         else if (diffName === 'HARD') { if (c.lvl <= 1 && gapPrev >= beat / 2 - 1e-4) size = 2; }
         else {
@@ -307,7 +308,20 @@
       for (let l = 0; l < keys; l++) if (laneBusy[l] > t - 1e-4) busyHands.add(handOf(l));
       const pitch = (c.hi + 0.01) / (c.lo + c.hi + 0.02); // 0 low .. 1 high
       const chosen = [];
-      for (let k = 0; k < size; k++) {
+      if (LM) {
+        // learned pattern model: sample a lane set given the previous events and the gap
+        const allowed = [];
+        for (let l = 0; l < keys; l++) {
+          if (laneBusy[l] > t - 1e-4) continue;
+          if (busyHands.has(handOf(l)) && !(keys === 6 && diffName === 'MAXIMUM')) continue;
+          if ((t - laneLast[l]) * 1000 < P.jackMs) continue;
+          allowed.push(l);
+        }
+        const pick = LM.pick({ allowed, size, gapBeats: gapPrev / beat, prev: prev && prev.mask, prev2: prev2 && prev2.mask,
+          prevGapBeats: prevGap / beat, pitch, rand: R, easy: diffName === 'EASY', hands: L.hands, recent: laneLast.map(x => t - x) });
+        if (pick) for (let l = 0; l < keys; l++) if (pick & (1 << l)) chosen.push(l);
+      }
+      if (!chosen.length) for (let k = 0; k < size; k++) {
         let bestL = -1, bestSc = -Infinity;
         for (let l = 0; l < keys; l++) {
           if (chosen.includes(l)) continue;
@@ -354,11 +368,11 @@
         sus = cnt ? sus / cnt : 0;
         const r0 = Math.max(0.05, interp(A.rms, frameOf(A, t + 0.03)));
         const sustained = sus / r0 > 0.72 && c.inten > 0.25;
-        if (sustained && gapNext >= P.lnMinBeat * beat - 1e-4 && R() < P.lnP) {
+        if (sustained && gapNext >= P.lnMinBeat * beat - 1e-4 && R() < (LM ? LM.lnP : P.lnP)) {
           let len = Math.min(gapNext - beat / 2, 4 * beat);
           len = Math.floor(len / q + 1e-6) * q;
           if (len >= beat - 1e-4) e = t + len;
-        } else if (P.overlapLN && sustained && c.lvl === 0 && R() < P.lnP * 0.45) {
+        } else if (P.overlapLN && sustained && c.lvl === 0 && R() < (LM ? LM.lnP : P.lnP) * 0.45) {
           e = t + (R() < 0.5 ? 1 : 2) * beat;
         }
       }
@@ -370,7 +384,7 @@
         if (ee) laneBusy[l] = ee + q * 0.5;
       });
       prev2 = prev; prevGap = gapPrev;
-      prev = { t, lanes: lanesOut };
+      prev = { t, lanes: lanesOut, mask: lanesOut.reduce((m, l) => m | (1 << l), 0) };
     }
     notes.sort((a, b) => a.t - b.t || a.lane - b.lane);
     // stats & level
@@ -384,7 +398,9 @@
     const top = sorted.slice(0, Math.max(1, Math.floor(sorted.length * 0.15)));
     const peak = top.reduce((a, b) => a + b, 0) / top.length;
     const lnCount = notes.filter(n => n.e).length;
-    const level = Math.max(1, Math.min(15, Math.round(1 + peak * 0.95 + (lnCount / Math.max(1, notes.length)) * 2)));
+    let level = Math.max(1, Math.min(15, Math.round(1 + peak * 0.95 + (lnCount / Math.max(1, notes.length)) * 2)));
+    const learnedLv = RG.levelFromModel(keys, notes, beat);
+    if (learnedLv) level = learnedLv;
     return { notes, level, stats: { count: notes.length, ln: lnCount, peakNPS: Math.round(peak * 10) / 10, density: counts } };
   };
 
@@ -406,6 +422,97 @@
     // notes inside LN on same lane
     for (const n of chart.notes) if (n.e) for (const m of chart.notes) if (m !== n && m.lane === n.lane && m.t > n.t && m.t <= n.e) issues.push('in-LN at ' + m.t);
     return issues;
+  };
+
+  // ---------- learned pattern model (aggregate statistics from public charts) ----------
+  // RG.MODEL = { '4B': { t1:[tier]{gap:{prevMask:{nextMask:count}}}, t2:[tier]{gap:{"p2,p1":{next:count}}}, size, gap, ln, lnLen, lvl } }
+  const GAP_EDGES = [8, 11, 16, 21, 31, 46, 61];
+  const gapBucket = beats => { const u = beats * 60; for (let i = 0; i < GAP_EDGES.length; i++) if (u <= GAP_EDGES[i] + 0.5) return i; return 7; };
+  const popc = x => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
+  const TIER = { EASY: 0, HARD: 1, MAXIMUM: 2 };
+  const modelCache = {};
+  RG.patternModel = function (keys, diffName) {
+    const M = RG.MODEL && RG.MODEL[keys + 'B'];
+    if (!M) return null;
+    const ck = keys + diffName;
+    if (modelCache[ck]) return modelCache[ck];
+    const tier = TIER[diffName];
+    // merged (all tiers) fallback tables
+    const merge = tb => { const out = {}; for (const T of M[tb]) for (const g in T) for (const p in T[g]) for (const n in T[g][p]) {
+      out[g] = out[g] || {}; out[g][p] = out[g][p] || {}; out[g][p][n] = (out[g][p][n] || 0) + T[g][p][n]; } return out; };
+    const all1 = merge('t1'), all2 = merge('t2');
+    const rowOf = (T, g, p) => { const r = T && T[g] && T[g][p]; if (!r) return null; let tot = 0; for (const k in r) tot += r[k]; return tot >= 8 ? r : null; };
+    const sz = M.size[tier] || [], szTot = sz.reduce((a, b) => a + (b || 0), 0) || 1;
+    const chordRate = sz.slice(2).reduce((a, b) => a + (b || 0), 0) / szTot;
+    const ln = M.ln[tier] || [1, 0];
+    const lnRate = ln[0] ? ln[1] / ln[0] : 0;
+    const allMasks = [];
+    for (let m = 1; m < (1 << keys); m++) allMasks.push(m);
+    const api = {
+      chordP: Math.max(0.1, Math.min(0.9, chordRate * 1.5)),
+      lnP: Math.max(0.12, Math.min(0.6, lnRate * 6)),
+      pick(o) {
+        const allowedMask = o.allowed.reduce((m, l) => m | (1 << l), 0);
+        const size = Math.min(o.size, o.allowed.length);
+        if (!size) return 0;
+        const cands = allMasks.filter(m => (m & ~allowedMask) === 0 && popc(m) === size);
+        if (!cands.length) return 0;
+        const g = gapBucket(o.gapBeats);
+        let row = null;
+        if (o.prev && o.prev2 && popc(o.prev) === 1 && popc(o.prev2) === 1 && g <= 4 && gapBucket(o.prevGapBeats) === g)
+          row = rowOf(M.t2[tier], g, o.prev2 + ',' + o.prev) || rowOf(all2, g, o.prev2 + ',' + o.prev);
+        let fromT2 = !!row;
+        if (!row && o.prev) row = rowOf(M.t1[tier], g, o.prev) || rowOf(all1, g, o.prev);
+        // first-order rows can't see stairs; when no second-order row exists, gently continue a running stair
+        let stairNext = -1;
+        if (!fromT2 && o.prev && o.prev2 && popc(o.prev) === 1 && popc(o.prev2) === 1 && g <= 4) {
+          const a = Math.log2(o.prev2), b = Math.log2(o.prev);
+          if (Math.abs(b - a) === 1) stairNext = 1 << (2 * b - a);
+        }
+        let tot = 0; if (row) for (const k in row) tot += row[k];
+        const w = cands.map(m => {
+          let p = row ? ((row[m] || 0) + 0.3) / (tot + 0.3 * cands.length) : 1 / cands.length;
+          // light musical bias: low sounds lean left, high sounds lean right
+          let pos = 0, n = 0; for (let l = 0; l < o.allowed.length + 8 && l < 8; l++) if (m & (1 << l)) { pos += l; n++; }
+          pos = o.hands.length > 1 ? pos / n / (o.hands.length - 1) : 0.5;
+          p *= Math.exp(-0.8 * Math.pow(pos - o.pitch, 2));
+          if (m === stairNext) p *= 2.2;
+          if (o.easy && n === 2) { const hs = []; for (let l = 0; l < 8; l++) if (m & (1 << l)) hs.push(o.hands[l]); if (hs[0] === hs[1]) p *= 0.05; }
+          return p;
+        });
+        const sum = w.reduce((a, b) => a + b, 0);
+        let r = o.rand() * sum;
+        for (let i = 0; i < cands.length; i++) { r -= w[i]; if (r <= 0) return cands[i]; }
+        return cands[cands.length - 1];
+      }
+    };
+    modelCache[ck] = api;
+    return api;
+  };
+  // level calibration: compare our chart's peak density with official charts' peak density per level (NM/HD/MX scale)
+  RG.levelFromModel = function (keys, notes, beatSec) {
+    const M = RG.MODEL && RG.MODEL[keys + 'B'];
+    if (!M || !M.lvl || notes.length < 20) return 0;
+    const pts = [];
+    for (let lv = 1; lv <= 15; lv++) {
+      let n = 0, s = 0;
+      for (const cls of ['NM', 'HD', 'MX']) { const e = M.lvl[cls + lv]; if (e) { n += e[0]; s += e[0] * e[1]; } }
+      if (n) pts.push([lv, s / n]);
+    }
+    if (pts.length < 4) return 0;
+    for (let i = 1; i < pts.length; i++) pts[i][1] = Math.max(pts[i][1], pts[i - 1][1] + 0.01);
+    const W = 4 * beatSec, counts = [];
+    let j = 0;
+    for (let i = 0; i < notes.length; i++) { while (notes[j].t < notes[i].t - W) j++; counts.push(i - j + 1); }
+    counts.sort((a, b) => b - a);
+    const top = counts.slice(0, Math.max(1, Math.floor(counts.length * 0.15)));
+    const nps = top.reduce((a, b) => a + b, 0) / top.length / W;
+    if (nps <= pts[0][1]) return pts[0][0];
+    for (let i = 1; i < pts.length; i++) if (nps <= pts[i][1]) {
+      const [l0, v0] = pts[i - 1], [l1, v1] = pts[i];
+      return Math.round(l0 + (l1 - l0) * (nps - v0) / (v1 - v0));
+    }
+    return Math.min(15, pts[pts.length - 1][0] + Math.round((nps - pts[pts.length - 1][1]) / 1.5));
   };
 
   // ---------- DJMAX-style lane randomizers ----------
