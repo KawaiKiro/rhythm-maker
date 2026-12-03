@@ -8,17 +8,28 @@ const gradle = path.join(root, 'app', 'build.gradle');
 let g = fs.readFileSync(gradle, 'utf8');
 const [ma, mi, pa] = pkg.version.split('.').map(Number);
 g = g.replace(/versionCode \d+/, `versionCode ${ma * 10000 + mi * 100 + pa}`).replace(/versionName "[^"]*"/, `versionName "${pkg.version}"`);
-// fixed debug signing key so new APKs install over older ones
-fs.copyFileSync(path.join(__dirname, '..', 'android-res', 'debug.keystore'), path.join(root, 'app', 'debug.keystore'));
-if (!g.includes("storeFile file('debug.keystore')")) g = g.replace(/android\s*\{/, `android {
+// release signing: keystore path and passwords come from the environment (never stored in the repo)
+//   RM_KEYSTORE (path), RM_KEYSTORE_PASS, RM_KEY_ALIAS, RM_KEY_PASS
+const ks = process.env.RM_KEYSTORE;
+if (ks && fs.existsSync(ks) && !g.includes('RM_RELEASE_SIGNING')) {
+  fs.copyFileSync(ks, path.join(root, 'app', 'release.keystore'));
+  g = g.replace(/android\s*\{/, `android {
+    // RM_RELEASE_SIGNING
     signingConfigs {
-        debug {
-            storeFile file('debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+        release {
+            storeFile file('release.keystore')
+            storePassword System.getenv('RM_KEYSTORE_PASS')
+            keyAlias System.getenv('RM_KEY_ALIAS')
+            keyPassword System.getenv('RM_KEY_PASS')
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
     }`);
+  g = g.replace(/release\s*\{\s*minifyEnabled false/, `release {
+            signingConfig signingConfigs.release
+            minifyEnabled false`);
+}
 fs.writeFileSync(gradle, g);
 // keep the screen on while the app is open
 const act = path.join(root, 'app', 'src', 'main', 'java', 'com', 'kawaikiro', 'rhythmmaker', 'MainActivity.java');

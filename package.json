@@ -1,7 +1,7 @@
 {
   "name": "rhythm-maker",
   "productName": "RhythmMaker",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "DJMAX-style rhythm game with automatic chart generation",
   "main": "main.js",
   "scripts": {
@@ -10,7 +10,7 @@
     "test": "node test/test-engine.js && node test/test-library.js && node test/test-random.js",
     "dist:win": "node build.js && electron-packager . RhythmMaker --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/dist --ignore=^/test --ignore=^/src --ignore=^/\\.github --ignore=^/node_modules --ignore=^/android --ignore=^/tools --ignore=^/capacitor\\.config\\.json --ignore=^/build\\.js",
     "android:prepare": "node build.js && npx cap add android && node tools/android-patch.js && npx cap sync android",
-    "android:apk": "cd android && ./gradlew assembleDebug"
+    "android:apk": "cd android && ./gradlew assembleRelease"
   },
   "devDependencies": {
     "@capacitor/cli": "7.4.4",

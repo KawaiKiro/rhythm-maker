@@ -51,11 +51,29 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
+      - name: Signing key
+        # Uses the ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS secrets when set (stable key -> APK updates install over each other).
+        # Without them a throwaway key is generated, so each release needs the old app uninstalled first.
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "RM_KEYSTORE_PASS=$KS_PASS" >> "$GITHUB_ENV"; echo "RM_KEY_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          else
+            P=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -storepass "$P" -keypass "$P" -alias rhythmmaker -keyalg RSA -keysize 2048 -validity 20000 -dname "CN=RhythmMaker"
+            echo "::add-mask::$P"
+            echo "RM_KEYSTORE_PASS=$P" >> "$GITHUB_ENV"; echo "RM_KEY_PASS=$P" >> "$GITHUB_ENV"
+          fi
+          echo "RM_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "RM_KEY_ALIAS=rhythmmaker" >> "$GITHUB_ENV"
       - run: npm run android:prepare
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk RhythmMaker.apk
+        run: ./gradlew assembleRelease --no-daemon
+      - run: cp android/app/build/outputs/apk/release/app-release.apk RhythmMaker.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.windows.outputs.v }}

@@ -3,3 +3,5 @@ dist/
 test/*.png
 test/*.wav
 android/
+*.keystore
+android-res/
