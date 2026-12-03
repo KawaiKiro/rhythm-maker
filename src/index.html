@@ -73,6 +73,15 @@ td{padding:5px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:ri
 .srow input[type=range]{width:100%}
 .srow b{text-align:right}
 select{font:16px "Noto Sans KR",sans-serif;background:#0b101c;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:44px}
+.lib-h{margin:0;font:700 20px "Noto Sans KR",sans-serif}
+.lib{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px;max-height:300px;overflow:auto}
+.song-row{display:flex;gap:8px}
+.song-row .pick{flex:1;display:flex;justify-content:space-between;gap:12px;text-align:left;font-weight:400}
+.song-row .pick b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song-row .pick span{color:var(--dim);white-space:nowrap}
+.song-row.on .pick{border-color:var(--cy);background:#13243a}
+.song-row .del{color:#ff8fa8;flex:none}
+.lib .empty{color:var(--dim);padding:8px 2px}
 textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:12px monospace}
 </style>
 </head>
@@ -83,11 +92,17 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
 
   <label class="drop" id="drop" tabindex="0">
     <strong>🎵 노래 파일을 여기에 끌어다 놓거나 클릭하세요</strong>
-    <span>MP3 · OGG · WAV · FLAC · M4A</span>
-    <input type="file" id="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a" hidden>
+    <span>MP3 · OGG · WAV · FLAC · M4A · 여러 곡을 한 번에 넣어도 돼요</span>
+    <input type="file" id="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.opus" multiple hidden>
     <div class="bar" id="bar"><i></i></div>
     <div class="meta" id="status"></div>
   </label>
+
+  <div class="panel">
+    <div class="row" style="justify-content:space-between"><h2 class="lib-h">내 노래 <span class="meta num" id="libCount"></span></h2>
+      <button id="libOpen" class="hide">저장 폴더 열기</button></div>
+    <ul id="libList" class="lib"></ul>
+  </div>
 
   <div id="setup" class="hide">
     <div class="panel">
@@ -118,7 +133,7 @@ textarea{width:100%;height:120px;background:#0b101c;color:var(--ink);border:1px 
 
     <div class="row" style="margin-top:20px;justify-content:space-between">
       <button class="start" id="go">START ▶</button>
-      <div class="row"><button id="copy">채보 JSON 복사</button><button id="other">다른 곡</button></div>
+      <div class="row"><button id="copy">채보 JSON 복사</button></div>
     </div>
     <p class="note">플레이 중 <kbd>Esc</kbd> 일시정지 · 메뉴에서 <kbd>Enter</kbd> 시작 · 노트가 소리보다 늦거나 빠르게 느껴지면 싱크를 조정하세요.</p>
     <textarea id="jsonOut" class="hide" readonly></textarea>
@@ -228,56 +243,138 @@ function hitSound() {
 function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// ---------- song library (Electron: files in user folder / browser: IndexedDB) ----------
+const LIB = window.rmLib ? {
+  native: true,
+  list: () => window.rmLib.list(),
+  add: (name, ext, ab) => window.rmLib.add(name, ext, new Uint8Array(ab)),
+  read: async id => { const u = await window.rmLib.read(id); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); },
+  update: (id, patch) => window.rmLib.update(id, patch),
+  remove: id => window.rmLib.remove(id),
+  open: () => window.rmLib.openFolder()
+} : (() => {
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('rhythm-maker', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'id' }); r.result.createObjectStore('blobs'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (stores, mode, fn) => { const d = await db(); return new Promise((res, rej) => {
+    const t = d.transaction(stores, mode); let out; Promise.resolve(fn(t)).then(v => out = v);
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); }); };
+  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  return {
+    native: false,
+    list: () => tx(['meta'], 'readonly', t => req(t.objectStore('meta').getAll())).then(a => a.sort((x, y) => y.added - x.added)),
+    async add(name, ext, ab) {
+      const all = await this.list();
+      const dup = all.find(e => e.name === name && e.size === ab.byteLength);
+      if (dup) return dup;
+      const e = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, ext, size: ab.byteLength, added: Date.now() };
+      await tx(['meta', 'blobs'], 'readwrite', t => { t.objectStore('meta').put(e); t.objectStore('blobs').put(new Blob([ab]), e.id); });
+      return e;
+    },
+    read: id => tx(['blobs'], 'readonly', t => req(t.objectStore('blobs').get(id))).then(b => b.arrayBuffer()),
+    async update(id, patch) {
+      return tx(['meta'], 'readwrite', async t => { const st = t.objectStore('meta'); const e = await req(st.get(id)); if (e) st.put(Object.assign(e, patch)); });
+    },
+    remove: id => tx(['meta', 'blobs'], 'readwrite', t => { t.objectStore('meta').delete(id); t.objectStore('blobs').delete(id); })
+  };
+})();
+let library = [], delArm = null;
+const fmtDur = d => d ? `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, '0')}` : '–:––';
+async function refreshLib() {
+  try { library = await LIB.list(); } catch (e) { library = []; }
+  $('#libCount').textContent = library.length ? `${library.length}곡` : '';
+  $('#libOpen').classList.toggle('hide', !LIB.native);
+  $('#libList').innerHTML = library.length ? library.map(e => `<li class="song-row${S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}">
+      <button class="pick" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="num">${fmtDur(e.duration)}${e.bpm ? ' · BPM ' + esc(e.bpm) : ''}</span></button>
+      <button class="del" data-id="${esc(e.id)}" aria-label="${esc(e.name)} 삭제">${delArm === e.id ? '정말 삭제?' : '삭제'}</button></li>`).join('')
+    : '<li class="empty">아직 등록된 노래가 없어요. 위에 파일을 넣으면 여기에 저장돼요.</li>';
+  document.querySelectorAll('#libList .pick').forEach(b => b.onclick = () => openSong(library.find(e => e.id === b.dataset.id)));
+  document.querySelectorAll('#libList .del').forEach(b => b.onclick = async () => {
+    const id = b.dataset.id;
+    if (delArm !== id) { delArm = id; refreshLib(); return; }
+    delArm = null; await LIB.remove(id);
+    if (S.id === id) { S.id = null; S.buf = null; $('#setup').classList.add('hide'); }
+    refreshLib();
+  });
+}
+$('#libOpen').onclick = () => LIB.open && LIB.open();
+
 // ---------- loading ----------
 const drop = $('#drop'), fileIn = $('#file');
 drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } });
-fileIn.addEventListener('change', () => fileIn.files[0] && loadFile(fileIn.files[0]));
+fileIn.addEventListener('change', () => { addFiles([...fileIn.files]); fileIn.value = ''; });
 ['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('on'); }));
 ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('on'); }));
-document.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+document.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 
 function setProgress(p, msg) {
   $('#bar').style.display = 'block'; $('#bar i').style.width = Math.round(p * 100) + '%';
   $('#status').textContent = msg;
 }
-async function loadFile(file) {
+async function addFiles(files) {
+  files = files.filter(f => /^audio\//.test(f.type) || /\.(mp3|ogg|wav|flac|m4a|aac|opus)$/i.test(f.name));
+  if (!files.length) { $('#status').textContent = '음악 파일만 넣을 수 있어요.'; return; }
+  let first = null;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    setProgress(0.02, `노래 저장 중… (${i + 1}/${files.length}) ${f.name}`);
+    try {
+      const ab = await f.arrayBuffer();
+      const m = f.name.match(/\.([^.]+)$/);
+      const e = await LIB.add(f.name.replace(/\.[^.]+$/, ''), m ? m[1].toLowerCase() : 'mp3', ab);
+      if (!first) first = { e, ab };
+    } catch (err) { $('#status').textContent = '저장하지 못했어요: ' + f.name + ' (' + err.message + ')'; }
+  }
+  await refreshLib();
+  if (first) loadSong(first.e, first.ab);
+}
+async function openSong(e) {
+  if (!e) return;
+  try { setProgress(0.02, '노래 불러오는 중…'); loadSong(e, await LIB.read(e.id)); }
+  catch (err) { $('#bar').style.display = 'none'; $('#status').textContent = '저장된 파일을 찾을 수 없어요. 다시 넣어 주세요.'; }
+}
+async function loadSong(entry, ab) {
   try {
     ensureAudio();
-    S.name = file.name.replace(/\.[^.]+$/, '');
-    setProgress(0.02, '파일 읽는 중…');
-    const ab = await file.arrayBuffer();
+    S.id = entry.id; S.name = entry.name; refreshLib();
     setProgress(0.05, '오디오 디코딩 중…');
     S.buf = await S.ac.decodeAudioData(ab);
     const ch = []; for (let c = 0; c < S.buf.numberOfChannels; c++) ch.push(S.buf.getChannelData(c));
     S.A = await RG.analyze(ch, S.buf.sampleRate, p => setProgress(0.05 + p * 0.85, '음악 분석 중… ' + Math.round(p * 100) + '%'));
     setProgress(0.95, '박자 찾는 중…');
     await new Promise(r => setTimeout(r, 0));
-    S.tempo = RG.estimateTempo(S.A);
+    const auto = RG.estimateTempo(S.A);
+    S.autoBpm = auto.bpm;
+    S.tempo = entry.bpm ? { bpm: entry.bpm, offset: entry.offset != null ? entry.offset : auto.offset } : auto;
     S.seed = hash(S.name + Math.round(S.A.duration));
+    if (!entry.duration) LIB.update(entry.id, { duration: S.A.duration, bpm: S.tempo.bpm, offset: S.tempo.offset }).then(refreshLib);
     setProgress(1, '');
     $('#bar').style.display = 'none';
     $('#song').textContent = S.name;
-    const m = Math.floor(S.A.duration / 60), s = Math.round(S.A.duration % 60);
-    $('#songMeta').textContent = `${m}:${String(s).padStart(2, '0')} · 자동 검출 BPM ${S.tempo.bpm}`;
+    $('#songMeta').textContent = `${fmtDur(S.A.duration)} · 자동 검출 BPM ${auto.bpm}`;
     syncTempoInputs();
     $('#setup').classList.remove('hide');
     regen();
-    drop.querySelector('strong').textContent = '🎵 다른 노래로 바꾸려면 여기에 끌어다 놓으세요';
+    drop.querySelector('strong').textContent = '🎵 새 노래를 추가하려면 여기에 끌어다 놓으세요';
   } catch (err) {
     $('#bar').style.display = 'none';
     $('#status').textContent = '이 파일은 읽을 수 없어요. 다른 형식(MP3/OGG/WAV)으로 시도해 주세요. (' + err.message + ')';
   }
 }
+function saveTempo() { if (S.id) LIB.update(S.id, { bpm: S.tempo.bpm, offset: S.tempo.offset }).then(refreshLib); }
 function syncTempoInputs() { $('#bpm').value = S.tempo.bpm; $('#off').value = Math.round(S.tempo.offset * 1000); }
-$('#half').onclick = () => { S.tempo.bpm = Math.round(S.tempo.bpm / 2 * 100) / 100; syncTempoInputs(); regen(); };
-$('#dbl').onclick = () => { S.tempo.bpm = Math.round(S.tempo.bpm * 2 * 100) / 100; syncTempoInputs(); regen(); };
+$('#half').onclick = () => { S.tempo.bpm = Math.round(S.tempo.bpm / 2 * 100) / 100; syncTempoInputs(); regen(); saveTempo(); };
+$('#dbl').onclick = () => { S.tempo.bpm = Math.round(S.tempo.bpm * 2 * 100) / 100; syncTempoInputs(); regen(); saveTempo(); };
 $('#apply').onclick = () => {
   const b = parseFloat($('#bpm').value), o = parseFloat($('#off').value);
   if (b >= 40 && b <= 400) S.tempo.bpm = b;
   if (isFinite(o)) S.tempo.offset = o / 1000;
-  regen();
+  regen(); saveTempo();
 };
-$('#other').onclick = () => fileIn.click();
+refreshLib();
 
 // ---------- charts ----------
 function regen() {

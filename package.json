@@ -1,13 +1,13 @@
 {
   "name": "rhythm-maker",
   "productName": "RhythmMaker",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DJMAX-style rhythm game with automatic chart generation",
   "main": "main.js",
   "scripts": {
     "build:web": "node build.js",
     "start": "node build.js && electron .",
-    "test": "node test/test-engine.js",
+    "test": "node test/test-engine.js && node test/test-library.js",
     "dist:win": "node build.js && electron-packager . RhythmMaker --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/dist --ignore=^/test --ignore=^/src --ignore=^/\\.github --ignore=^/node_modules --ignore=^/build\\.js"
   },
   "devDependencies": {
